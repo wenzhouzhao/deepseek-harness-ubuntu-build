@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the linux-x64 .deb of DeepSeek Harness Desktop from an upstream checkout.
 #
-# The six linux-x64 patches are applied to the checkout automatically (idempotent).
+# The linux-x64 packaging patch is applied to the checkout automatically (idempotent).
 # By default the fresh package is installed and the app is restarted; use
 # --no-install / --no-start to control that.
 #
@@ -39,7 +39,12 @@ for tool in node pnpm git; do
   command -v "$tool" >/dev/null || die "missing required tool: $tool"
 done
 assert_upstream_src "$SRC"
-node -e 'const [a,b]=process.versions.node.split(".").map(Number); if (a<24||(a===24&&b<9)) { console.error("Node >= 24.9 required, found "+process.versions.node); process.exit(1) }'
+node -e '
+const [a, b, c] = process.versions.node.split(".").map(Number)
+if (a < 24) { console.error("Node >= 24 required, found " + process.versions.node); process.exit(1) }
+const supported = (a === 24 && (b > 22 || (b === 22 && c >= 3))) || a > 26 || (a === 26 && (b > 13 || (b === 13 && c >= 1)))
+if (!supported) console.warn("warning: upstream engines require ^24.22.3 || >=26.13.1; found " + process.versions.node + " (continuing)")
+'
 
 PATCH="$REPO_ROOT/patches/linux-x64-support.patch"
 [ -f "$PATCH" ] || die "missing patch: $PATCH"
@@ -47,12 +52,12 @@ PATCH="$REPO_ROOT/patches/linux-x64-support.patch"
 info "source: $SRC"
 info "version: $(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$SRC/package.json")"
 
-# Detect (but do not apply) the linux-x64 patch during --check. A marker in
-# cli/dsh distinguishes "already applied" from "upstream changed and the patch
-# needs re-anchoring".
-MARKER='Linux keeps it beside resources'
+# Detect (but do not apply) the linux-x64 patch during --check. A marker in the
+# patched config distinguishes "already applied" from "upstream changed and the
+# patch needs re-anchoring".
+MARKER='build-deb.sh populates this directory'
 PATCH_ACTION=""
-if grep -qF "$MARKER" "$SRC/apps/desktop/cli/dsh" 2>/dev/null; then
+if grep -qF "$MARKER" "$SRC/apps/desktop/scripts/electron-builder-config.mjs" 2>/dev/null; then
   info "linux-x64 patches: already applied"
 elif [ -d "$SRC/.git" ]; then
   if git -C "$SRC" apply --check "$PATCH" 2>/dev/null; then
@@ -60,7 +65,7 @@ elif [ -d "$SRC/.git" ]; then
     info "linux-x64 patches: will be applied"
   else
     die "patch does not apply to this checkout.
-The upstream files changed. Re-anchor the six files by hand (see docs/PATCHES.md),
+The upstream file changed. Re-anchor it by hand (see docs/PATCHES.md),
 then regenerate the patch with:
   git -C \"$SRC\" diff > \"$PATCH\""
   fi
@@ -111,7 +116,8 @@ step "dependencies"
 
 step "1/7 build artifacts"
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  (cd "$SRC" && pnpm exec tsx scripts/build.ts --scope artifacts --profile local)
+  # 0.3.0+ release pack requires the published dsh docs staged into apps/cli/docs.
+  (cd "$SRC" && pnpm exec tsx scripts/build.ts --scope artifacts --profile local --stage-dsh-docs)
 fi
 
 step "2/7 pack dsh release family"

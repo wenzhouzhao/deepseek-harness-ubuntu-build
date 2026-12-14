@@ -6,8 +6,8 @@
 > 上游只发布 macOS / Windows 桌面包；Linux 桌面版由这里的补丁和脚本在本地构建。
 
 - 目标运行环境：Ubuntu 24.04 x86_64（同类 Debian 系发行版同理）
-- 当前适配：**DeepSeek Harness 0.2.2-rc.5**
-- 历史验证：0.2.2-rc.4、0.2.1-rc.3
+- 当前适配：**DeepSeek Harness 0.3.0-rc.2**
+- 历史验证：0.2.2-rc.5、0.2.2-rc.4、0.2.1-rc.3
 - 产物：未签名的 `deepseek-harness-<version>-linux-amd64-unsigned.deb`
 - 本仓库只包含补丁、脚本和文档；不包含上游源码
 
@@ -19,7 +19,7 @@
 （见 `apps/desktop/scripts/package-target.ts`），GitHub Releases 也只提供源码
 tag；官网下载页只给 macOS `.dmg` 和 Windows `.exe`。
 
-本工具给上游源码打 6 处小补丁，让 electron-builder 能产出 `linux-x64` 的
+本工具给上游源码打 1 处小补丁（0.3.0 起大部分 Linux 支持已上游化），让 electron-builder 能产出 `linux-x64` 的
 `.deb`，并提供安装、回滚、重启脚本。补丁逐项说明见
 [docs/PATCHES.md](docs/PATCHES.md)。
 
@@ -30,7 +30,7 @@ tag；官网下载页只给 macOS `.dmg` 和 Windows `.exe`。
 | 项目 | 要求 |
 | --- | --- |
 | 系统 | Ubuntu / Debian x86_64（x64 桌面） |
-| Node.js | `>= 24.9.0` |
+| Node.js | `^24.22.3` 或 `>= 26.13.1`（上游 engines；其他版本会告警但仍会尝试构建） |
 | pnpm | 按上游 `packageManager`（当前 `pnpm@11.28.5`，corepack 会自动使用） |
 | git | 用于获取/更新上游源码 |
 | 磁盘 | 建议 ≥ 12 GB 可用（源码 + `node_modules` + 构建产物约 6–10 GB） |
@@ -153,14 +153,14 @@ sudo bash scripts/install-deb.sh dist/deepseek-harness-*.deb
 ### 安装或升级
 
 ```sh
-sudo dpkg -i dist/deepseek-harness-0.2.2-rc.5-linux-amd64-unsigned.deb
+sudo dpkg -i dist/deepseek-harness-0.3.0-rc.2-linux-amd64-unsigned.deb
 sudo chown -R "$(id -u):$(id -g)" "/opt/DeepSeek Harness"
 ```
 
 或直接使用脚本（推荐，包含 chown）：
 
 ```sh
-bash scripts/install-deb.sh dist/deepseek-harness-0.2.2-rc.5-linux-amd64-unsigned.deb
+bash scripts/install-deb.sh dist/deepseek-harness-0.3.0-rc.2-linux-amd64-unsigned.deb
 ```
 
 - 包名固定 `deepseek-harness`，`dpkg -i` 原地升级
@@ -236,7 +236,7 @@ bash scripts/sync-upstream.sh --force --no-build
 
 脚本使用浅拉取（`--depth=1` + HTTP/1.1）以降低大包传输中断的概率。
 
-上游如果改动了补丁涉及的 6 个文件，`build-deb.sh` 会停止并提示。此时按
+上游如果改动了补丁涉及的配置文件，`build-deb.sh` 会停止并提示。此时按
 [docs/PATCHES.md](docs/PATCHES.md) 手工重锚，然后重新生成补丁：
 
 ```sh
@@ -272,7 +272,7 @@ deepseek-harness-ubuntu-build/
 ├── .gitignore
 ├── assets/icons/               # hicolor 图标（16–512），构建时复制到上游
 ├── patches/
-│   └── linux-x64-support.patch # 6 文件补丁（当前适配 0.2.2-rc.5）
+│   └── linux-x64-support.patch # 单文件补丁（当前适配 0.3.0-rc.2）
 ├── scripts/
 │   ├── build-deb.sh
 │   ├── install-deb.sh
@@ -298,6 +298,7 @@ deepseek-harness-ubuntu-build/
 | 2026-10-26 | 0.2.1-rc.3 | 构建并安装成功 |
 | 2026-11-18 | 0.2.2-rc.4 | 构建成功，77/77 宿主补丁验证通过 |
 | 2026-11-19 | 0.2.2-rc.5 | 补丁无漂移，构建成功 |
+| 2026-12-14 | 0.3.0-rc.2 | 上游化大部分 Linux 支持，补丁收缩为 1 文件 |
 
 ## 12. 注意
 
