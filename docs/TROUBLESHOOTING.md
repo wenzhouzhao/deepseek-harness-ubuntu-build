@@ -365,3 +365,75 @@ DSH_BASE="/opt/DeepSeek Harness/resources/app/dsh/node_modules/@deepseek-ai" \
 ```sh
 rm -rf "/opt/DeepSeek Harness/resources/app.dshpurge-prev"
 ```
+
+---
+
+## 18. 0.3.0 启动报 `does not provide an export named 'hasPlainPrototype'`
+
+```
+SyntaxError: The requested module '@deepseek-ai/dsh-util-values'
+does not provide an export named 'hasPlainPrototype'
+```
+
+原因不在上游源码，而是 **打包时把父目录里另一个 `node_modules` 抬进了
+`app.asar`**。electron-builder 收集依赖时会向上遍历 `apps/desktop` 的父目录；
+如果家目录等位置残留过 `@deepseek-ai/*`（例如早期误装的
+`dsh-subagent-claude-code@0.2.1-rc.2`），旧版 `dsh-util-values` 会覆盖包里
+正确的 0.3.0 版本，宿主启动即崩。
+
+确认：
+
+```sh
+for d in "$HOME" "$HOME/code_space" "$HOME/code_space/github"; do
+  [ -d "$d/node_modules/@deepseek-ai" ] && echo "polluted: $d/node_modules"
+done
+```
+
+处理：把误装的目录整体移走（不要直接删，先确认没有别的用途），然后重新打包：
+
+```sh
+mkdir -p "$HOME/.stray-npm-backup"
+mv "$HOME/node_modules" "$HOME/package.json" "$HOME/pnpm-lock.yaml" \
+   "$HOME/.stray-npm-backup/" 2>/dev/null || true
+bash scripts/build-deb.sh --no-install
+```
+
+`build-deb.sh` 现在会在 preflight 阶段检查源码各级父目录，发现
+`node_modules/@deepseek-ai` 就直接停止并指出路径。
+
+验证包内版本一致：
+
+```sh
+node -e 'const a=require("@electron/asar"); console.log(JSON.parse(a.extractFile("dist/…/app.asar","node_modules/@deepseek-ai/dsh-util-values/package.json")).version)'
+```
+
+---
+
+## 19. 0.3.0 升级后侧边栏 405 / Agent Teams 不显示
+
+0.3.0 会校验插件的 peer 要求，指向 `^0.2.2-rc.*` 的插件会被整体跳过，其 HTTP
+路由不存在，请求落到 SPA 资源处理器，POST 因此得到 **405**。
+
+启动日志里的判定：
+
+```
+dsh: skipping profile bundle "dsh-better-sidebar":
+Plugin dsh-better-sidebar@0.32.1 is incompatible with dsh 0.3.0-rc.2
+```
+
+升级到兼容版本并重启：
+
+```sh
+cd ~/.dsh/profiles/desktop
+pnpm add --lockfile=false \
+  dsh-better-sidebar@0.35.1 \
+  @deepseek-ai/dsh-subagent-codex@0.3.0-rc.2 \
+  @deepseek-ai/dsh-subagent-claude-code@0.3.0-rc.2 \
+  dsh-delete-turn@0.4.3 \
+  @nanmicoder/dsh-agent-teams@0.1.34
+bash plugin-patch/patch-plugin-auth.sh
+bash scripts/restart-dsh.sh
+```
+
+`patch-plugin-auth.sh` 对已上游修复的插件会跳过（例如 better-sidebar 0.35.1），
+只处理仍在调用 `requestRejection` 的插件。

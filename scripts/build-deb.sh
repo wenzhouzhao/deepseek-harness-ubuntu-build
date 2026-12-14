@@ -39,6 +39,19 @@ for tool in node pnpm git; do
   command -v "$tool" >/dev/null || die "missing required tool: $tool"
 done
 assert_upstream_src "$SRC"
+
+# electron-builder walks parent directories when collecting node modules. A
+# stray node_modules with an older @deepseek-ai tree above the checkout would be
+# hoisted into app.asar and break the packaged host (mixed package versions).
+probe="$(realpath "$SRC")"
+while [ "$probe" != "/" ]; do
+  probe="$(dirname "$probe")"
+  if [ -d "$probe/node_modules/@deepseek-ai" ]; then
+    die "stray @deepseek-ai packages in $probe/node_modules
+electron-builder hoists them into app.asar and breaks the packaged host.
+Move that node_modules away, then rebuild."
+  fi
+done
 node -e '
 const [a, b, c] = process.versions.node.split(".").map(Number)
 if (a < 24) { console.error("Node >= 24 required, found " + process.versions.node); process.exit(1) }
